@@ -64,13 +64,22 @@ for (const f of FILES) {
     }
     copyFile(src, join(outDir, f));
 }
+
+// 递归复制目录（assets/terrain 为地球地形瓦片）
+function copyDir(srcDir, destDir) {
+    mkdirSync(destDir, { recursive: true });
+    for (const name of readdirSync(srcDir)) {
+        if (name.startsWith('.')) continue;
+        const src = join(srcDir, name);
+        if (statSync(src).isDirectory()) copyDir(src, join(destDir, name));
+        else copyFile(src, join(destDir, name));
+    }
+}
+
 for (const d of DIRS) {
     const base = join(root, d);
     if (!existsSync(base)) continue;
-    for (const name of readdirSync(base)) {
-        const src = join(base, name);
-        if (statSync(src).isFile()) copyFile(src, join(outDir, d, name));
-    }
+    copyDir(base, join(outDir, d));
 }
 
 console.log('[build] 已生成 public/，共 ' + count + ' 个文件，令牌' + (token ? '已注入' : '为空'));

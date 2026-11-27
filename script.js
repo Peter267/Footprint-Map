@@ -1,10 +1,12 @@
 // ==================================================================
 // 足迹地图 · 交互逻辑（Mapbox GL JS）
 //   1. 立体地球 / 平面地图 按缩放级别自动切换（带迟滞）
-//   2. 标准底图为 Mapbox 中国版样式（审图通过），另有卫星 / 地形全球样式
+//   2. 底图：标准为中国版审图样式；另有地形（全球样式）
 //   3. 到访地区根据 visitedCities 自动点亮（浅蓝色），访客不可修改
-//   4. 立体地球配色：蓝色海洋 + 绿色大陆 + 蓝色边缘光（仅标准底图的地球模式）
-//   5. 日夜光照：地球模式按当前时间压暗背光半球，晨昏线每分钟刷新
+//   4. 立体地球：贴一张本地地形图纹理（高程分层设色 + 晕渲），
+//      不再使用「绿色大陆 / 蓝色海洋」的纯色方案
+//   5. 日夜光照：地球模式按当前时间压暗背光半球，夜半球叠加城市灯光，
+//      晨昏线每 5 分钟刷新
 // ==================================================================
 (function () {
     'use strict';
@@ -27,6 +29,14 @@
         boundary: '#94a3b8',
         nineDash: '#8fa3b8'
     };
+
+    // 墨卡托世界范围（±85.051°），用于 image source 对齐
+    const WORLD_COORDS = [
+        [-180, 85.051129],
+        [180, 85.051129],
+        [180, -85.051129],
+        [-180, -85.051129]
+    ];
 
     // ---- DOM ----
     const el = {
@@ -74,20 +84,16 @@
     mapboxgl.accessToken = TOKEN;
 
     // ==================================================================
-    // 底图（标准底图使用 Mapbox 中国版样式，审图通过；卫星/地形为全球样式）
+    // 底图（标准底图使用 Mapbox 中国版样式，审图通过；地形为全球样式）
     // ==================================================================
     const BM = CONFIG.basemaps || {};
     const STYLES = {
         standard: BM.standard || 'mapbox://styles/mapbox/light-zh-v1',
-        satellite: BM.satellite || 'mapbox://styles/mapbox/satellite-streets-v12',
         terrain: BM.terrain || 'mapbox://styles/mapbox/outdoors-v12'
     };
     const BASEMAPS = {
         standard: {
             attribution: '© <a href="https://www.mapbox.cn/" target="_blank" rel="noreferrer">Mapbox 中国</a> © eMapgo'
-        },
-        satellite: {
-            attribution: '© <a href="https://www.mapbox.com/about/maps/" target="_blank" rel="noreferrer">Mapbox</a> © Maxar'
         },
         terrain: {
             attribution: '© <a href="https://www.mapbox.com/about/maps/" target="_blank" rel="noreferrer">Mapbox</a> © <a href="https://www.openstreetmap.org/about/" target="_blank" rel="noreferrer">OpenStreetMap</a>'
@@ -196,17 +202,14 @@
     };
 
     // ==================================================================
-    // 地球配色（仅「标准」底图的立体地球模式）：蓝色海洋 + 绿色大陆
-    //   直接改写 Mapbox 官方样式的 paint，换底图 / 切回平面时原样还原
+    // 地球外观（仅立体地球模式）
+    //   地表由本地地形瓦片 assets/terrain/3/ 提供（高程分层设色 + 晕渲），
+    //   矢量底图只保留国界、地名等注记，并把文字改成白色以适配暗色球体。
     // ==================================================================
     const EARTH = {
-        land: '#4f8a47',
-        water: '#1a6aa8',
-        waterway: '#2f80bb',
-        boundary: 'rgba(255, 255, 255, 0.42)',
-        boundarySoft: 'rgba(255, 255, 255, 0.22)',
-        label: '#f2f8ff',
-        labelHalo: 'rgba(8, 34, 22, 0.92)'
+        ocean: '#0e2b42',
+        label: '#f4f9ff',
+        labelHalo: 'rgba(6, 16, 26, 0.92)'
     };
 
     const paletteEdits = [];
@@ -242,20 +245,12 @@
             if (layer.ref) return; // ref 图层不能单独设置 paint
 
             if (layer.type === 'background') {
-                paintLayer(id, 'background-color', EARTH.land);
+                paintLayer(id, 'background-color', EARTH.ocean);
             } else if (layer.type === 'fill' && src === 'water') {
-                paintLayer(id, 'fill-color', EARTH.water);
-            } else if (layer.type === 'fill' && src === 'structure') {
-                paintLayer(id, 'fill-color', EARTH.land);
-            } else if (layer.type === 'line' && src === 'waterway') {
-                paintLayer(id, 'line-color', EARTH.waterway);
-            } else if (layer.type === 'line' && src === 'admin') {
-                if (/bg$/.test(id)) {
-                    paintLayer(id, 'line-opacity', 0);
-                } else {
-                    paintLayer(id, 'line-color', id.indexOf('admin-0') === 0 ? EARTH.boundary : EARTH.boundarySoft);
-                }
-            } else if (layer.type === 'symbol' && (src === 'place_label' || src === 'natural_label')) {
+                paintLayer(id, 'fill-color', EARTH.ocean);
+            } else if (layer.type === 'symbol' && (src === 'place_label' || src === 'natural_label' ||
+                src === 'country_label' || src === 'state_label' || src === 'water_label' ||
+                src === 'marine_label' || src === 'waterway_label')) {
                 paintLayer(id, 'text-color', EARTH.label);
                 paintLayer(id, 'text-halo-color', EARTH.labelHalo);
             }
@@ -263,29 +258,78 @@
     }
 
     function syncEarthPalette() {
-        applyEarthPalette(currentMode === 'globe' && currentBasemap === 'standard');
+        applyEarthPalette(currentMode === 'globe');
+    }
+
+    // ==================================================================
+    // 地形球面（仅立体地球模式）
+    //   2048² Web Mercator 底纹，压在矢量底图之上、国界与地名之下；
+    //   平面模式隐藏，保证放大后仍是审图通过的中国版底图。
+    // ==================================================================
+    const GLOBE_SURFACE = {
+        sourceId: 'globe-surface',
+        layerId: 'globe-surface',
+        tiles: 'assets/terrain/{z}/{x}_{y}.jpg'
+    };
+
+    // 球面与夜色都要压在国界、地名之下：优先找第一条国界，退而求其次找第一个符号图层
+    function firstOverlayLayerId() {
+        const style = map.getStyle();
+        if (!style || !style.layers) return undefined;
+        for (let i = 0; i < style.layers.length; i++) {
+            const layer = style.layers[i];
+            if (layer.type === 'symbol' || /^admin-/.test(layer.id)) return layer.id;
+        }
+        return undefined;
+    }
+
+    function ensureGlobeSurface() {
+        if (!map.getSource(GLOBE_SURFACE.sourceId)) {
+            map.addSource(GLOBE_SURFACE.sourceId, {
+                type: 'raster',
+                tiles: [GLOBE_SURFACE.tiles],
+                tileSize: 256,
+                minzoom: 3,
+                maxzoom: 3
+            });
+        }
+        if (!map.getLayer(GLOBE_SURFACE.layerId)) {
+            map.addLayer({
+                id: GLOBE_SURFACE.layerId,
+                type: 'raster',
+                source: GLOBE_SURFACE.sourceId,
+                paint: {
+                    'raster-opacity': 1,
+                    'raster-fade-duration': 0,
+                    'raster-resampling': 'linear'
+                }
+            }, firstOverlayLayerId());
+        }
+        syncGlobeSurface();
+    }
+
+    function syncGlobeSurface() {
+        if (!map.getLayer(GLOBE_SURFACE.layerId)) return;
+        const on = currentMode === 'globe';
+        map.setLayoutProperty(GLOBE_SURFACE.layerId, 'visibility', on ? 'visible' : 'none');
     }
 
     // ==================================================================
     // 日夜光照（仅立体地球模式）
     //   按当前时间算出太阳直射点，生成一张墨卡托对齐的夜色纹理，
-    //   作为 raster 图层压在底图之上、点亮区域之下。
+    //   作为 raster 图层压在球面纹理之上、国界与地名之下；
+    //   夜半球同时叠加城市灯光（assets/earth-lights.jpg）。
     // ==================================================================
     const NIGHT = {
         sourceId: 'night-shade',
         layerId: 'night-shade',
-        size: 1024,
-        maxAlpha: 0.6,
-        texture: '',
+        size: 1536,          // 夜色纹理边长（墨卡托）
+        lightSize: 2048,     // 灯光贴图边长（墨卡托）
+        shadeAlpha: 0.88,
+        lights: null,        // Uint8Array：城市灯光强度
+        url: '',
         stamp: 0
     };
-
-    const WORLD_COORDS = [
-        [-180, 85.051129],
-        [180, 85.051129],
-        [180, -85.051129],
-        [-180, -85.051129]
-    ];
 
     // 太阳直射点：赤纬用年内日角近似，经度按 UTC 时间 + 均时差修正
     function subsolarPoint(date) {
@@ -315,7 +359,9 @@
         const dayCos = Math.cos(84 * rad);
         const darkCos = Math.cos(106 * rad);
         const span = dayCos - darkCos;
-        const maxAlpha = NIGHT.maxAlpha * 255;
+        const lights = NIGHT.lights;
+        const LS = NIGHT.lightSize;
+        const step = LS / size;
 
         for (let y = 0; y < size; y++) {
             const mercN = 1 - 2 * (y + 0.5) / size;
@@ -323,6 +369,17 @@
             const sinLat = Math.sin(lat);
             const cosLat = Math.cos(lat);
             const base = sinLat * sinSun;
+
+            // 灯光贴图的双线性采样行
+            let ly0 = 0, ly1 = 0, ty = 0;
+            if (lights) {
+                const fy = (y + 0.5) * step - 0.5;
+                ly0 = Math.floor(fy);
+                ty = fy - ly0;
+                ly0 = Math.max(0, Math.min(LS - 1, ly0));
+                ly1 = Math.min(LS - 1, ly0 + 1);
+            }
+
             for (let x = 0; x < size; x++) {
                 const lon = -180 + 360 * (x + 0.5) / size;
                 const cosZ = base + cosLat * cosSun * Math.cos((lon - sun.lon) * rad);
@@ -330,31 +387,75 @@
                 if (t <= 0) continue;
                 if (t > 1) t = 1;
                 t = t * t * (3 - 2 * t);
+
+                // 城市灯光：越接近深夜越亮
+                let glow = 0;
+                if (lights) {
+                    const fx = (x + 0.5) * step - 0.5;
+                    let lx0 = Math.floor(fx);
+                    const tx = fx - lx0;
+                    lx0 = Math.max(0, Math.min(LS - 1, lx0));
+                    const lx1 = Math.min(LS - 1, lx0 + 1);
+                    const v00 = lights[ly0 * LS + lx0], v10 = lights[ly0 * LS + lx1];
+                    const v01 = lights[ly1 * LS + lx0], v11 = lights[ly1 * LS + lx1];
+                    glow = ((v00 + (v10 - v00) * tx) * (1 - ty) + (v01 + (v11 - v01) * tx) * ty) / 255;
+                }
+                const ls = glow * Math.min(1, t * 1.6);
+                const k = ls * 1.22 > 1 ? 1 : ls * 1.22;
+                const alpha = t * NIGHT.shadeAlpha + ls * 0.9;
+
                 const i = (y * size + x) * 4;
-                data[i] = 6;
-                data[i + 1] = 14;
-                data[i + 2] = 32;
-                data[i + 3] = (t * maxAlpha) | 0;
+                data[i] = 5 + 250 * k;
+                data[i + 1] = 12 + 206 * k;
+                data[i + 2] = 25 + 143 * k;
+                data[i + 3] = (alpha > 0.965 ? 0.965 : alpha) * 255;
             }
         }
         ctx.putImageData(img, 0, 0);
         return canvas.toDataURL('image/png');
     }
 
+    // 载入城市灯光贴图（R 通道即强度）
+    function loadCityLights() {
+        const img = new Image();
+        img.decoding = 'async';
+        img.onload = function () {
+            try {
+                const size = NIGHT.lightSize;
+                const canvas = document.createElement('canvas');
+                canvas.width = size;
+                canvas.height = size;
+                const ctx = canvas.getContext('2d', { willReadFrequently: true });
+                ctx.drawImage(img, 0, 0, size, size);
+                const px = ctx.getImageData(0, 0, size, size).data;
+                const arr = new Uint8Array(size * size);
+                for (let i = 0, j = 0; i < arr.length; i++, j += 4) arr[i] = px[j];
+                NIGHT.lights = arr;
+                NIGHT.url = '';
+                refreshNight(true);
+            } catch (err) {
+                console.warn('[footprint] 城市灯光处理失败', err);
+            }
+        };
+        img.onerror = function () {
+            console.warn('[footprint] 城市灯光贴图加载失败，夜半球仅保留明暗');
+        };
+        img.src = 'assets/earth-lights.jpg';
+    }
+
     function ensureNightLayer() {
-        if (!NIGHT.texture) {
-            NIGHT.texture = buildNightTexture(new Date());
+        if (!NIGHT.url) {
+            NIGHT.url = buildNightTexture(new Date());
             NIGHT.stamp = Date.now();
         }
         if (!map.getSource(NIGHT.sourceId)) {
             map.addSource(NIGHT.sourceId, {
                 type: 'image',
-                url: NIGHT.texture,
+                url: NIGHT.url,
                 coordinates: WORLD_COORDS
             });
         }
         if (!map.getLayer(NIGHT.layerId)) {
-            const before = map.getLayer('region-fill') ? 'region-fill' : undefined;
             map.addLayer({
                 id: NIGHT.layerId,
                 type: 'raster',
@@ -364,7 +465,7 @@
                     'raster-fade-duration': 0,
                     'raster-resampling': 'linear'
                 }
-            }, before);
+            }, firstOverlayLayerId());
         }
         syncNightVisibility();
     }
@@ -377,12 +478,12 @@
     function refreshNight(force) {
         if (!map.getLayer(NIGHT.layerId)) return;
         const now = Date.now();
-        if (!force && now - NIGHT.stamp < 60000) return;
+        if (!force && now - NIGHT.stamp < 300000) return;
+        NIGHT.url = buildNightTexture(new Date(now));
         NIGHT.stamp = now;
-        NIGHT.texture = buildNightTexture(new Date(now));
         const src = map.getSource(NIGHT.sourceId);
         if (src && typeof src.updateImage === 'function') {
-            src.updateImage({ url: NIGHT.texture, coordinates: WORLD_COORDS });
+            src.updateImage({ url: NIGHT.url, coordinates: WORLD_COORDS });
         }
     }
 
@@ -412,6 +513,7 @@
         applyProjection();
         document.body.dataset.mode = next;
         syncEarthPalette();
+        syncGlobeSurface();
         syncNightVisibility();
         if (next === 'globe') refreshNight(false);
         updateMarkerOcclusion();
@@ -648,17 +750,18 @@
     }
 
     function bindMapEvents() {
-        // 每次样式加载完成：补齐业务图层、雾效、投影
+        // 每次样式加载完成：铺球面地形、补齐业务图层、雾效、投影
         map.on('style.load', function () {
-            ensureLayers();
-            try { map.setFog(FOG); } catch (err) { /* noop */ }
             if (!currentMode) currentMode = VIEW.globeZoom >= VIEW.flatEnterZoom ? 'flat' : 'globe';
-            applyProjection();
             document.body.dataset.mode = currentMode;
-            // 新样式已重置 paint，旧备份失效，重新套用地球配色
+            applyProjection();
+            // 新样式已重置 paint，旧备份失效，重新套用地球外观
             paletteEdits.length = 0;
-            syncEarthPalette();
+            ensureGlobeSurface();
+            ensureLayers();
             ensureNightLayer();
+            try { map.setFog(FOG); } catch (err) { /* noop */ }
+            syncEarthPalette();
             syncMapPadding();
             revealMap();
         });
@@ -742,12 +845,13 @@
     bindUI();
     updateBasemapUI();
     el.attribution.innerHTML = BASEMAPS[currentBasemap].attribution;
+    loadCityLights();
 
-    // 每分钟刷新一次晨昏线（仅地球模式、页面可见时）
+    // 每 5 分钟刷新一次晨昏线（仅地球模式、页面可见时）
     setInterval(function () {
         if (document.hidden) return;
         if (currentMode === 'globe') refreshNight(false);
-    }, 60000);
+    }, 300000);
 
     console.log('足迹地图已就绪：' + CITIES.length + ' 座城市 / ' + litSet.size + ' 个地区已点亮');
 })();

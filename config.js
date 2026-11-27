@@ -24,11 +24,11 @@ window.FOOTPRINT_CONFIG = {
     // ---- 底图 ----
     // 标准底图使用 Mapbox 中国版样式（中国政府审图通过，数据由 eMapgo 提供）：
     //   streets-zh-v1 街景 / light-zh-v1 浅色 / dark-zh-v1 暗黑
-    // 卫星与地形暂无中国版样式，仍用 Mapbox 全球样式。
+    // 地形底图为 Mapbox 全球样式；立体地球本身另有本地地形纹理（assets/earth-terrain.jpg），
+    // 与这里的底图选择无关。
     basemaps: {
-        default: 'standard', // standard | satellite | terrain
+        default: 'standard', // standard | terrain
         standard: 'mapbox://styles/mapbox/light-zh-v1',
-        satellite: 'mapbox://styles/mapbox/satellite-streets-v12',
         terrain: 'mapbox://styles/mapbox/outdoors-v12' // 叠加 Mapbox 地形 DEM，可呈现地形起伏
     },
 
