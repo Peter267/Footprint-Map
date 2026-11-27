@@ -2,65 +2,139 @@
 
 # 足迹地图 (Footprint Map)
 
-一个展示个人旅行足迹的交互式地图应用，基于Leaflet.js开发，可直观展示去过的城市、到访时间、形式及相关笔记。
-
-## 网站截图
-<img width="1499" height="814" alt="image" src="https://github.com/user-attachments/assets/1db8ddc6-5a21-49b2-99e3-ef3b5ecc5a41" />
-
+一个展示个人旅行足迹的交互式地图应用：默认是一颗可以拖动的立体地球，放大到预设级别后自动变为平面地图；`config.js` 中列出的到访城市会按「第二级行政区」（地级市 / 直辖市下辖区）自动点亮为浅蓝色。
 
 ## 功能特点
 
-- 交互式地图展示个人到访过的城市
-- 不同类型的到访（旅游、研学、出差、探亲、住处）使用不同颜色标记
-- 点击标记可查看详细信息（到访时间、形式、笔记）
-- 响应式设计，适配不同设备屏幕
+- **立体地球 ↔ 平面地图自动切换**：默认 3D 地球视图，放大到 `3.45` 级切换平面地图，缩小到 `3.12` 级恢复地球（阈值可在 `config.js` 调整，带迟滞避免抖动）
+- **三种底图**：标准使用 Mapbox 中国版样式（`light-zh-v1`，中国政府审图通过，数据由 eMapgo 提供），卫星（`satellite-streets-v12`）与地形（`outdoors-v12`）为 Mapbox 全球样式，两种视图模式下均可切换
+- **足迹点亮**：按第二级行政区划点亮的浅蓝色填充 + 描边，点亮结果由 `visitedCities` 在启动时推导，页面不提供编辑入口
+- **足迹标记**：不同类型的到访（旅游、研学、出差、探亲、住处）使用不同颜色标记，点击查看时间、形式与笔记
+- 地球模式带蓝色边缘光与星空（Mapbox 雾效），地表为蓝色海洋 + 绿色大陆，国家与海洋名称反白显示；平面模式恢复浅色底图
+- **日夜光照**：地球模式下按当前时间计算太阳直射点，以墨卡托对齐的夜色纹理压暗背光半球，晨昏线每分钟刷新一次；平面模式自动隐藏
+- 界面极简：底图切换位于页面下方中部，缩放与地图版权在右下角，不占用左右两侧视野
+- 响应式：窄屏下缩放、版权与 Mapbox 标志在右侧自下而上堆叠，避免与底部切换条重叠
 
 ## 技术栈
 
-- Leaflet.js - 开源交互式地图库
-- HTML/CSS/JavaScript - 基础前端技术
-- LXGW WenKai 字体 - 美观的中文字体展示
+| 用途 | 选型 |
+| --- | --- |
+| 地图渲染 | [Mapbox GL JS](https://www.mapbox.com/mapbox-gl-js) 3.35.2（CDN 引入，支持 `globe` 投影与雾效） |
+| 底图 | 标准：Mapbox 中国版 `light-zh-v1`（审图通过）；卫星：`satellite-streets-v12`；地形：`outdoors-v12` |
+| 行政区划数据 | 阿里云 [DataV.GeoAtlas](https://datav.aliyun.com/portal/school/atlas/area_selector)，本地构建为 `data/regions.js` |
+| 字体 | [LXGW WenKai](https://github.com/lxgw/LxgwWenKai) |
+
+> 早期版本基于 Leaflet，只能做平面墨卡托投影。现按需求改为 Mapbox GL JS：原生支持球体投影、大气与雾效，底图换用与参考站相同的 Mapbox 样式。
+
+## 运行
+
+1. **申请 Mapbox 公开令牌**：登录 <https://account.mapbox.com/access-tokens/> 创建 `pk.` 开头的令牌，并在令牌的 Restrictions 中填写本站域名。
+2. **填入令牌**：在项目根目录执行 `node tools/gen-token.mjs pk.xxx` 生成 `token.js`（该文件不入库），或临时用 `?token=pk.xxx` 访问。
+3. **启动本地服务器**（地图需要 WebGL 与远程瓦片，不要直接双击 `index.html`）：
+
+```bash
+python serve.py          # 默认 http://127.0.0.1:8080/
+python serve.py 9000     # 指定端口
+```
+
+未填写令牌时页面会显示配置引导卡片，而不是白屏。
+
+项目没有打包步骤：`index.html` 直接加载 `token.js`、`config.js`、`data/regions.js`、`script.js`，改完刷新即可。
+
+## 部署
+
+令牌不进版本库，由构建时注入：
+
+| 平台 | 做法 |
+| --- | --- |
+| Vercel | 项目环境变量添加 `MAPBOX_TOKEN`，构建命令 `node tools/gen-token.mjs`（仓库已带 `vercel.json`）。构建脚本把令牌写成 `token.js`，与静态文件一起发布 |
+| 其他静态托管 | 本地执行 `node tools/gen-token.mjs pk.xxx` 后，把 `token.js` 一并上传（不要提交到仓库） |
+
+`token.js` 已在 `.gitignore` 中，`token.js` 缺失时页面会显示配置引导而不是白屏。
+
+## 目录结构
+
+```
+index.html              页面结构（Mapbox GL JS / CSS 走 CDN）
+style.css               界面样式
+config.js               站点配置：视角、底图、足迹数据（不含令牌）
+script.js               地图逻辑：投影切换 / 底图切换 / 点亮交互
+token.js                Mapbox 令牌，构建生成，不入库
+data/regions.js         476 个第二级行政区边界（前端内嵌，免额外请求）
+data/regions.geojson    同一份数据的标准 GeoJSON（供其他工具使用）
+data/nine-dash.geojson  南海诸岛界线
+assets/space.svg        地球模式的星空背景
+tools/build-regions.mjs 行政区划数据构建脚本（Node 18+，无第三方依赖）
+tools/gen-token.mjs     令牌注入脚本（读取 MAPBOX_TOKEN 生成 token.js）
+vercel.json             Vercel 构建配置
+serve.py                本地预览服务器
+```
+
+## 配置
+
+### 添加足迹
+
+编辑 `config.js` 中的 `visitedCities`：
+
+```javascript
+{
+    name: "城市名称",
+    lat: 纬度,
+    lng: 经度,
+    date: "到访时间",
+    type: "旅游", // 可选: 旅游, 研学, 出差, 探亲, 住处
+    note: "相关笔记"
+}
+```
+
+### 调整地球 / 平面切换阈值
+
+```javascript
+view: {
+    globeZoom: 2.35,      // 初始缩放（地球）
+    flatEnterZoom: 3.45,  // 放大到该级别 -> 平面地图
+    globeBackZoom: 3.12,  // 缩小到该级别 -> 恢复地球
+}
+```
+
+### 更换底图样式
+
+```javascript
+basemaps: {
+    standard: 'mapbox://styles/mapbox/light-zh-v1', // 中国版浅色；也可换 streets-zh-v1 / dark-zh-v1
+    satellite: 'mapbox://styles/mapbox/satellite-streets-v12',
+    terrain: 'mapbox://styles/mapbox/outdoors-v12'
+}
+```
+
+Mapbox 中国版三套样式均通过国内审图：`streets-zh-v1`（街景）、`light-zh-v1`（浅色）、`dark-zh-v1`（暗黑），数据由 eMapgo 提供。
+也可以填入自建的 Mapbox Studio 样式地址（`mapbox://styles/你的账号/样式ID`）。
+
+### 链接参数
+
+```
+?token=pk.xxx                      临时指定令牌
+?lng=116.4&lat=39.9&z=5.4&bm=satellite   指定初始视角与底图
+```
+
+## 重新构建行政区划数据
+
+数据源为 DataV.GeoAtlas（GCJ-02），构建时做 Douglas-Peucker 抽稀（容差 0.006°）与坐标取整：
+
+```bash
+node tools/build-regions.mjs
+```
+
+输出 `data/regions.geojson`（1.8 MB）、`data/regions.js` 与 `data/nine-dash.geojson`。修改 `TOL` 环境变量可调整精度。
+
+## 说明
+
+- **坐标系**：行政区划数据来自 DataV（高德系 GCJ-02）。标准底图为 Mapbox 中国版样式（eMapgo 数据），与中国地图口径一致；卫星 / 地形仍为全球样式（WGS84），二者在高倍下约有百米级偏移，肉眼基本不可见。
+- **行政区划口径**：普通省份取地级市 / 自治州 / 盟 / 地区；直辖市与特别行政区取其下辖区县，共 476 个。
+- **底图服务合规**：标准底图使用 Mapbox 中国版样式（政府审图通过，数据由 eMapgo 提供）；卫星与地形暂用 Mapbox 全球样式，无中国版替代。公开部署前请按当地要求自行评估。
+- **日夜光照**：夜色纹理按 1024×1024 墨卡托生成，太阳赤纬与均时差为近似算法（晨昏线误差约 0.5° 以内）；纹理仅覆盖 ±85°，两极极点附近有约 5° 不参与压暗，低倍球体下位于球缘，视觉影响可忽略。
+- **令牌安全**：`pk.` 令牌会暴露在前端，请务必在 Mapbox 控制台配置 URL 限制；不要把带 `sk.` 的密钥写入仓库。
 
 ## 开源协议
 
 本项目采用 [MIT 许可证](https://opensource.org/licenses/MIT) 开源
-
-## 使用方法
-
-1. 克隆或下载本项目代码
-2. 编辑 `script.js` 文件中的 `myVisitedCities` 数组，添加你去过的城市信息：
-
-   ```javascript
-   const myVisitedCities = [
-       {
-           name: "城市名称",
-           lat: 纬度, 
-           lng: 经度, 
-           date: "到访时间",
-           type: "类型", // 可选: 旅游, 研学, 出差, 探亲, 住处
-           note: "相关笔记"
-       },
-       // 更多城市...
-   ];
-   ```
-4. 直接在浏览器中打开 `index.html` 文件即可查看你的足迹地图
-
-## 自定义选项
-
-- 你可以修改 `style.css` 调整地图和弹窗的样式
-- 如需更改标记图标，可以修改 `script.js` 中的 `icons` 配置
-- 如需更改底图，可以替换 `script.js` 中的 `L.tileLayer` 链接
-
-## 依赖
-
-- [Leaflet.js](https://leafletjs.com/) - 开源地图库
-- [LXGW WenKai 字体](https://github.com/lxgw/LxgwWenKai) - 开源中文字体
-- [Leaflet Color Markers](https://github.com/pointhi/leaflet-color-markers) - 彩色标记图标
-
-## 致谢
-
-感谢所有开源项目的贡献者，使得本项目得以顺利开发。
-
-## Star History
-
-[![Star History Chart](https://api.star-history.com/svg?repos=Peter267/Footprint-Map&type=Date)](https://www.star-history.com/#Peter267/Footprint-Map&Date)

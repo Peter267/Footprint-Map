@@ -1,33 +1,329 @@
-/* 移除浏览器默认的边距和内边距 */
+/* ==================================================================
+   基础
+   ================================================================== */
+:root {
+    --ink: #101828;
+    --ink-2: #475467;
+    --ink-3: #98a2b3;
+    --line: rgba(16, 24, 40, 0.10);
+    --card: rgba(255, 255, 255, 0.94);
+    --accent: #38bdf8;
+    --accent-ink: #0284c7;
+    --radius: 999px;
+    --shadow: 0 10px 28px rgba(16, 24, 40, 0.16), 0 2px 6px rgba(16, 24, 40, 0.06);
+}
+
+* { box-sizing: border-box; }
+
 html, body {
     margin: 0;
     padding: 0;
     width: 100%;
     height: 100%;
-    font-family: 'LXGW WenKai', sans-serif; /* 全局设置字体 */
+    overflow: hidden;
+    font-family: 'LXGW WenKai', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
 }
 
-/* 让地图容器铺满整个屏幕 */
 #map {
-    width: 100%;
-    height: 100%;
-    background-color: #f0f0f0; /* 设置一个背景色，防止地图加载时白屏 */
+    position: fixed;
+    inset: 0;
+    /* 地球模式：深空 + 星点（地图画布透明，星空透出） */
+    background: #05080f url('assets/space.svg') center center / cover no-repeat;
 }
 
-/* 优化弹窗样式 */
-.leaflet-popup-content-wrapper {
+body[data-mode='flat'] #map { background: #eef1f5; }
+
+.mapboxgl-canvas:focus { outline: none; }
+
+/* ==================================================================
+   底图切换：页面下方中部
+   ================================================================== */
+.basemap-bar {
+    position: fixed;
+    left: 50%;
+    bottom: 20px;
+    transform: translateX(-50%);
+    z-index: 10;
+    display: flex;
+    gap: 2px;
+    padding: 4px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    backdrop-filter: blur(14px) saturate(150%);
+}
+
+.basemap-bar__btn {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--ink-2);
+    font: inherit;
+    font-size: 13px;
+    line-height: 1;
+    padding: 9px 18px;
+    border-radius: var(--radius);
+    cursor: pointer;
+    transition: background-color 0.18s ease, color 0.18s ease;
+}
+
+.basemap-bar__btn:hover { color: var(--ink); background: rgba(16, 24, 40, 0.05); }
+
+.basemap-bar__btn.is-active {
+    background: var(--ink);
+    color: #fff;
+}
+
+/* ==================================================================
+   缩放：右下角
+   ================================================================== */
+.map-tools {
+    position: fixed;
+    right: 14px;
+    bottom: 76px;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    box-shadow: var(--shadow);
+    overflow: hidden;
+    backdrop-filter: blur(14px) saturate(150%);
+}
+
+.map-tools__btn {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--ink-2);
+    font: inherit;
+    font-size: 15px;
+    line-height: 1;
+    width: 34px;
+    height: 32px;
+    cursor: pointer;
+    transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.map-tools__btn:hover { background: rgba(16, 24, 40, 0.06); color: var(--ink); }
+.map-tools__btn + .map-tools__btn { border-top: 1px solid var(--line); }
+
+/* ==================================================================
+   版权
+   ================================================================== */
+.attribution {
+    position: fixed;
+    right: 12px;
+    bottom: 10px;
+    z-index: 9;
+    font-size: 10px;
+    color: var(--ink-2);
+    background: rgba(255, 255, 255, 0.7);
+    padding: 2px 7px;
+    border-radius: 999px;
+    opacity: 0.85;
+}
+
+.attribution a { color: inherit; }
+
+/* Mapbox 标志移到右下，避免占据左下角 */
+.mapboxgl-ctrl-bottom-left {
+    left: auto;
+    right: 12px;
+    bottom: 36px;
+}
+
+.mapboxgl-ctrl-logo {
+    opacity: 0.75;
+    transform: scale(0.82);
+    transform-origin: bottom right;
+}
+
+/* ==================================================================
+   提示 / 加载
+   ================================================================== */
+.toast {
+    position: fixed;
+    left: 50%;
+    bottom: 84px;
+    z-index: 40;
+    transform: translate(-50%, 10px);
+    max-width: min(420px, calc(100vw - 40px));
+    padding: 10px 16px;
+    background: rgba(16, 24, 40, 0.92);
+    color: #fff;
+    font-size: 12.5px;
+    line-height: 1.5;
+    border-radius: 10px;
+    box-shadow: var(--shadow);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.22s ease, transform 0.22s ease;
+}
+
+.toast.is-visible { opacity: 1; transform: translate(-50%, 0); }
+
+.loading {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    display: grid;
+    place-items: center;
+    background: #05080f url('assets/space.svg') center center / cover no-repeat;
+    color: #cbd5e1;
+    font-size: 12.5px;
+    letter-spacing: 0.14em;
+    transition: opacity 0.45s ease, visibility 0.45s ease;
+}
+
+.loading.is-done { opacity: 0; visibility: hidden; }
+
+/* ==================================================================
+   地图元素
+   ================================================================== */
+.city-marker {
+    display: block;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    transition: transform 0.18s ease, opacity 0.25s ease;
+    transform-origin: 50% 100%;
+    will-change: transform;
+}
+
+.city-marker:hover { transform: translateY(-2px) scale(1.04); }
+.city-marker.is-behind { opacity: 0; pointer-events: none; }
+
+.region-tip {
+    position: fixed;
+    z-index: 20;
+    transform: translate(-50%, -140%);
+    padding: 6px 10px;
+    background: rgba(16, 24, 40, 0.92);
+    color: #fff;
+    font-size: 12px;
+    line-height: 1.35;
     border-radius: 8px;
-    box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.12s ease;
 }
-.leaflet-popup-content {
-    font-family: 'LXGW WenKai', sans-serif; /* 弹窗内也使用此字体 */
-    line-height: 1.6;
-    font-size: 14px; /* 调整字体大小，使其在弹窗中更易读 */
+
+.region-tip.is-visible { opacity: 1; }
+.region-tip b { font-weight: 600; }
+.region-tip span { color: rgba(255, 255, 255, 0.62); margin-left: 6px; font-size: 11px; }
+
+.mapboxgl-popup-content {
+    padding: 14px 16px 13px;
+    border-radius: 12px;
+    box-shadow: 0 10px 28px rgba(16, 24, 40, 0.18);
+    font-family: 'LXGW WenKai', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
 }
-.leaflet-popup-content h3 {
-    margin: 0 0 10px;
-    padding-bottom: 5px;
-    border-bottom: 1px solid #eee;
+
+.mapboxgl-popup-content h3 {
+    margin: 0 0 9px;
+    padding-bottom: 7px;
+    border-bottom: 1px solid #eef0f3;
+    font-size: 16px;
+    font-weight: 600;
     text-align: center;
-    font-size: 18px; /* 调整标题字体大小 */
+}
+
+.mapboxgl-popup-content p {
+    margin: 0 0 5px;
+    font-size: 12.5px;
+    line-height: 1.65;
+    color: var(--ink-2);
+}
+
+.mapboxgl-popup-content p:last-child { margin-bottom: 0; }
+.mapboxgl-popup-content strong { color: var(--ink); font-weight: 600; }
+
+.mapboxgl-popup-close-button {
+    font-size: 18px;
+    color: var(--ink-3);
+    padding: 2px 8px;
+}
+
+/* ==================================================================
+   未配置令牌时的引导
+   ================================================================== */
+body.is-setup .basemap-bar,
+body.is-setup .map-tools,
+body.is-setup .attribution { display: none; }
+
+.setup {
+    position: fixed;
+    inset: 0;
+    z-index: 70;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    background: #05080f url('assets/space.svg') center center / cover no-repeat;
+}
+
+.setup[hidden] { display: none; }
+
+.setup__card {
+    width: min(520px, 100%);
+    padding: 26px 28px 22px;
+    background: rgba(255, 255, 255, 0.96);
+    border: 1px solid rgba(255, 255, 255, 0.6);
+    border-radius: 18px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    backdrop-filter: blur(14px);
+}
+
+.setup__card h2 { margin: 0 0 8px; font-size: 17px; font-weight: 600; }
+
+.setup__card p {
+    margin: 0 0 12px;
+    font-size: 13px;
+    line-height: 1.7;
+    color: var(--ink-2);
+}
+
+.setup__card ol {
+    margin: 0 0 12px;
+    padding-left: 20px;
+    font-size: 13px;
+    line-height: 1.85;
+    color: var(--ink-2);
+}
+
+.setup__card a { color: var(--accent-ink); }
+
+.setup__card code {
+    padding: 1px 5px;
+    border-radius: 5px;
+    background: rgba(16, 24, 40, 0.06);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+}
+
+.setup__note {
+    margin: 0;
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
+    font-size: 11.5px;
+    color: var(--ink-3);
+}
+
+/* ==================================================================
+   移动端
+   ================================================================== */
+@media (max-width: 640px) {
+    .basemap-bar { bottom: 14px; padding: 3px; }
+    .basemap-bar__btn { padding: 8px 10px; font-size: 12.5px; }
+    /* 右侧改为自下而上堆叠：Mapbox 标志 → 版权 → 缩放，避免与底部居中的切换条相撞 */
+    .map-tools { bottom: 84px; right: 10px; }
+    .map-tools__btn { width: 30px; height: 29px; }
+    .attribution { right: 10px; bottom: 60px; font-size: 9.5px; }
+    .mapboxgl-ctrl-bottom-left { right: 10px; bottom: 30px; }
+    .toast { bottom: 112px; max-width: min(300px, calc(100vw - 96px)); }
 }

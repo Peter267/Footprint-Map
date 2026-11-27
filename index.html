@@ -2,19 +2,58 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Peter267 足迹地图</title>
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <meta name="description" content="用立体地球记录个人足迹，到访过的地区自动点亮。">
+    <meta name="theme-color" content="#05080f">
+    <link rel="preconnect" href="https://api.mapbox.com" crossorigin>
+    <link rel="stylesheet" href="https://api.mapbox.com/mapbox-gl-js/v3.35.2/mapbox-gl.css">
     <!-- 统计代码 -->
     <script defer src="https://umami.peter267.dpdns.org/script.js" data-website-id="b8f23556-f540-4cf4-9dce-e845fd0103a7"></script>
     <!-- 引入 LXGW WenKai 字体 -->
     <link rel="stylesheet" href="https://fontsapi.zeoseven.com/292/main/result.css">
     <link rel="stylesheet" href="style.css">
 </head>
-<body>
-    <div id="map"></div>
+<body data-mode="globe" data-basemap="standard">
+    <div id="map" aria-label="足迹地图"></div>
 
-    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <!-- 底图切换（页面下方中部） -->
+    <div class="basemap-bar" role="group" aria-label="底图切换">
+        <button type="button" class="basemap-bar__btn is-active" data-basemap="standard" aria-pressed="true">标准</button>
+        <button type="button" class="basemap-bar__btn" data-basemap="satellite" aria-pressed="false">卫星</button>
+        <button type="button" class="basemap-bar__btn" data-basemap="terrain" aria-pressed="false">地形</button>
+    </div>
+
+    <!-- 缩放 -->
+    <div class="map-tools" role="group" aria-label="地图缩放">
+        <button type="button" id="zoomIn" class="map-tools__btn" aria-label="放大">+</button>
+        <button type="button" id="zoomOut" class="map-tools__btn" aria-label="缩小">−</button>
+        <button type="button" id="resetView" class="map-tools__btn" aria-label="回到立体地球" title="回到立体地球">⌂</button>
+    </div>
+
+    <div class="attribution" id="attribution">© Mapbox</div>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <div class="loading" id="loading"><span>正在生成地球…</span></div>
+
+    <!-- 未配置 Mapbox 令牌时的引导 -->
+    <div class="setup" id="setup" hidden>
+        <div class="setup__card">
+            <h2>需要填写 Mapbox 令牌</h2>
+            <p>本项目使用 Mapbox GL JS 渲染地球与底图，需要一枚公开令牌（<code>pk.</code> 开头）。</p>
+            <ol>
+                <li>登录 <a href="https://account.mapbox.com/access-tokens/" target="_blank" rel="noreferrer">account.mapbox.com</a> 创建公开令牌</li>
+                <li>在令牌的 Restrictions 中填入本站域名，避免被盗用</li>
+                <li>运行 <code>node tools/gen-token.mjs pk.xxx</code> 生成 <code>token.js</code>，或临时在网址后加 <code>?token=pk.xxx</code></li>
+            </ol>
+            <p class="setup__note">提示：Mapbox 属于境外地图服务，公开发布前请自行评估国内测绘合规要求。</p>
+        </div>
+    </div>
+
+    <script src="https://api.mapbox.com/mapbox-gl-js/v3.35.2/mapbox-gl.js"></script>
+    <!-- 令牌文件：部署时由构建脚本生成，缺失时页面给出配置引导 -->
+    <script src="token.js"></script>
+    <script src="config.js"></script>
+    <script src="data/regions.js"></script>
     <script src="script.js"></script>
 </body>
 </html>
