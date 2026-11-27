@@ -12,5 +12,6 @@ Thumbs.db
 # 本地工作记录
 .workbuddy/
 
-# 令牌（部署时由 tools/gen-token.mjs 生成）
+# 令牌（部署时由 tools/build.mjs 生成）
 token.js
+public/

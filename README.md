@@ -47,7 +47,7 @@ python serve.py 9000     # 指定端口
 
 | 平台 | 做法 |
 | --- | --- |
-| Vercel | 项目环境变量添加 `MAPBOX_TOKEN`，构建命令 `node tools/gen-token.mjs`（仓库已带 `vercel.json`）。构建脚本把令牌写成 `token.js`，与静态文件一起发布 |
+| Vercel | 项目环境变量添加 `MAPBOX_TOKEN`，构建命令 `node tools/build.mjs`、输出目录 `public`（仓库已带 `vercel.json`，无需在面板重复设置）。构建脚本注入令牌并把静态文件整理进 `public/` |
 | 其他静态托管 | 本地执行 `node tools/gen-token.mjs pk.xxx` 后，把 `token.js` 一并上传（不要提交到仓库） |
 
 `token.js` 已在 `.gitignore` 中，`token.js` 缺失时页面会显示配置引导而不是白屏。
@@ -65,7 +65,8 @@ data/regions.geojson    同一份数据的标准 GeoJSON（供其他工具使用
 data/nine-dash.geojson  南海诸岛界线
 assets/space.svg        地球模式的星空背景
 tools/build-regions.mjs 行政区划数据构建脚本（Node 18+，无第三方依赖）
-tools/gen-token.mjs     令牌注入脚本（读取 MAPBOX_TOKEN 生成 token.js）
+tools/gen-token.mjs     本地令牌注入脚本（只生成 token.js）
+tools/build.mjs         部署构建：注入令牌 + 整理 public/ 目录
 vercel.json             Vercel 构建配置
 serve.py                本地预览服务器
 ```

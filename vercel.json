@@ -1,3 +1,4 @@
 {
-  "buildCommand": "node tools/gen-token.mjs"
+  "buildCommand": "node tools/build.mjs",
+  "outputDirectory": "public"
 }
